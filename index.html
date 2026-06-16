@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shapes Over Pixels</title>
+<style>
+  :root{
+    --bg:#000;
+    --panel:rgba(18,18,20,.66);
+    --line:rgba(255,255,255,.08);
+    --line-strong:rgba(255,255,255,.16);
+    --txt:rgba(255,255,255,.92);
+    --txt-dim:rgba(255,255,255,.42);
+    --txt-faint:rgba(255,255,255,.28);
+    --accent:#fff;
+    --radius:14px;
+    --mono:"SF Mono",ui-monospace,"Roboto Mono",Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:var(--sans);color:var(--txt);-webkit-font-smoothing:antialiased}
+  #stage{position:fixed;inset:0}
+  #mainCanvas{display:block;width:100vw;height:100vh}
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    position:fixed;top:0;left:0;right:0;z-index:20;
+    display:flex;align-items:center;gap:14px;
+    padding:18px 22px;pointer-events:none;
+    background:linear-gradient(to bottom,rgba(0,0,0,.55),transparent);
+  }
+  .brand{display:flex;align-items:baseline;gap:10px;pointer-events:auto}
+  .brand .dot{width:7px;height:7px;border-radius:50%;background:#fff;align-self:center;box-shadow:0 0 14px rgba(255,255,255,.8)}
+  .brand h1{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase}
+  .brand span{font-size:11px;color:var(--txt-faint);letter-spacing:.1em;font-family:var(--mono)}
+  .spacer{flex:1}
+
+  /* ---------- Control panel ---------- */
+  .panel{
+    position:fixed;top:64px;right:22px;z-index:30;width:288px;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    backdrop-filter:blur(22px) saturate(1.4);
+    -webkit-backdrop-filter:blur(22px) saturate(1.4);
+    box-shadow:0 24px 60px -20px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.05);
+    overflow:hidden;
+    transition:transform .42s cubic-bezier(.2,.9,.25,1), opacity .3s ease;
+  }
+  .panel.collapsed{transform:translateX(calc(100% + 30px));opacity:0}
+  .panel__head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px 16px;border-bottom:1px solid var(--line);
+  }
+  .panel__head h2{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--txt)}
+  .icon-btn{
+    pointer-events:auto;cursor:pointer;width:26px;height:26px;display:grid;place-items:center;
+    border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--txt-dim);
+    transition:.18s ease;
+  }
+  .icon-btn:hover{color:var(--txt);border-color:var(--line-strong);background:rgba(255,255,255,.04)}
+  .icon-btn svg{width:14px;height:14px}
+
+  .panel__body{padding:6px 16px 14px;max-height:calc(100vh - 160px);overflow-y:auto}
+  .panel__body::-webkit-scrollbar{width:0}
+
+  .group{padding:12px 0;border-bottom:1px solid var(--line)}
+  .group:last-child{border-bottom:0}
+  .group__title{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--txt-faint);margin-bottom:12px;font-weight:600}
+
+  .ctrl{margin-bottom:14px}
+  .ctrl:last-child{margin-bottom:2px}
+  .ctrl__row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+  .ctrl__label{font-size:12px;color:var(--txt-dim);letter-spacing:.01em}
+  .ctrl__val{font-family:var(--mono);font-size:11px;color:var(--txt);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+
+  /* minimal range */
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;cursor:pointer;display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:2px;border-radius:2px;background:rgba(255,255,255,.14)}
+  input[type=range]::-moz-range-track{height:2px;border-radius:2px;background:rgba(255,255,255,.14)}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;
+    background:#fff;margin-top:-5px;box-shadow:0 0 0 4px rgba(255,255,255,.06),0 2px 6px rgba(0,0,0,.4);
+    transition:box-shadow .15s ease,transform .15s ease;
+  }
+  input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 6px rgba(255,255,255,.1),0 2px 6px rgba(0,0,0,.4)}
+  input[type=range]:active::-webkit-slider-thumb{transform:scale(.9)}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.06)}
+
+  /* custom dropdown — native <select> popups are OS-drawn and can't be themed */
+  .dd{position:relative}
+  .dd__trigger{
+    -webkit-appearance:none;appearance:none;width:100%;
+    display:flex;align-items:center;justify-content:space-between;
+    background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:9px;
+    color:var(--txt);font-family:var(--mono);font-size:12px;letter-spacing:.03em;
+    padding:9px 11px;cursor:pointer;transition:.18s;text-align:left;
+  }
+  .dd__trigger:hover{border-color:var(--line-strong);background:rgba(255,255,255,.06)}
+  .dd.open .dd__trigger{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.06)}
+  .dd__arrow{width:6px;height:6px;border-right:1.5px solid var(--txt-dim);border-bottom:1.5px solid var(--txt-dim);transform:translateY(-2px) rotate(45deg);transition:transform .2s ease;flex:none}
+  .dd.open .dd__arrow{transform:translateY(1px) rotate(-135deg)}
+  .dd__menu{
+    max-height:0;overflow:hidden;opacity:0;
+    transition:max-height .24s cubic-bezier(.2,.9,.25,1),opacity .16s ease,margin-top .24s ease;
+    border-radius:9px;border:1px solid transparent;
+  }
+  .dd.open .dd__menu{max-height:232px;overflow-y:auto;opacity:1;margin-top:6px;padding:4px;border-color:var(--line);background:rgba(255,255,255,.03)}
+  .dd__menu::-webkit-scrollbar{width:0}
+  .dd__opt{
+    padding:8px 10px;font-family:var(--mono);font-size:12px;letter-spacing:.03em;
+    color:var(--txt-dim);cursor:pointer;border-radius:7px;transition:.12s;
+    display:flex;align-items:center;gap:9px;
+  }
+  .dd__opt::before{content:"";width:5px;height:5px;flex:none;border-radius:50%}
+  .dd__opt:hover{background:rgba(255,255,255,.07);color:var(--txt)}
+  .dd__opt.sel{color:#fff}
+  .dd__opt.sel::before{background:#fff}
+
+  .swatch-row{display:flex;align-items:center;gap:10px}
+  .swatch{position:relative;width:30px;height:30px;border-radius:9px;border:1px solid var(--line-strong);overflow:hidden;cursor:pointer;flex:none}
+  .swatch input{position:absolute;inset:-4px;width:140%;height:140%;border:0;padding:0;cursor:pointer;background:transparent}
+  .swatch-hex{font-family:var(--mono);font-size:12px;color:var(--txt-dim);text-transform:uppercase}
+
+  .btn-row{display:flex;gap:8px}
+  .btn{
+    flex:1;pointer-events:auto;cursor:pointer;font-family:var(--sans);
+    font-size:12px;letter-spacing:.04em;font-weight:500;color:var(--txt);
+    background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:9px;
+    padding:10px;display:flex;align-items:center;justify-content:center;gap:7px;transition:.18s;
+  }
+  .btn:hover{background:rgba(255,255,255,.1);border-color:var(--line-strong)}
+  .btn:active{transform:translateY(1px)}
+  .btn svg{width:13px;height:13px}
+  .btn--primary{background:#fff;color:#000;border-color:#fff}
+  .btn--primary:hover{background:rgba(255,255,255,.86)}
+
+  /* show-panel fab when collapsed */
+  .fab{
+    position:fixed;top:64px;right:22px;z-index:25;pointer-events:auto;cursor:pointer;
+    width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
+    background:var(--panel);border:1px solid var(--line);color:var(--txt);
+    backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
+    opacity:0;transform:scale(.8);pointer-events:none;transition:.3s cubic-bezier(.2,.9,.25,1);
+  }
+  .fab.show{opacity:1;transform:scale(1);pointer-events:auto}
+  .fab:hover{border-color:var(--line-strong)}
+  .fab svg{width:18px;height:18px}
+
+  /* drop overlay */
+  .drop{
+    position:fixed;inset:0;z-index:60;display:none;place-items:center;
+    background:rgba(0,0,0,.7);backdrop-filter:blur(8px);
+  }
+  .drop.on{display:grid}
+  .drop__box{border:1.5px dashed rgba(255,255,255,.3);border-radius:18px;padding:48px 64px;text-align:center}
+  .drop__box h3{font-size:15px;font-weight:600;letter-spacing:.04em;margin-bottom:6px}
+  .drop__box p{font-size:12px;color:var(--txt-dim);font-family:var(--mono)}
+
+  /* hint toast */
+  .hint{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:20;
+    font-size:11px;color:var(--txt-faint);letter-spacing:.06em;font-family:var(--mono);
+    display:flex;gap:18px;align-items:center;pointer-events:none;
+    transition:opacity .6s ease;
+  }
+  .hint kbd{font-family:var(--mono);color:var(--txt-dim);border:1px solid var(--line);border-radius:5px;padding:2px 6px;font-size:10px}
+
+  @media (max-width:560px){
+    .panel{left:14px;right:14px;width:auto;top:auto;bottom:14px;max-height:54vh}
+    .panel__body{max-height:46vh}
+    .fab{top:auto;bottom:14px;right:14px}
+  }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="mainCanvas"></canvas>
+  </div>
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>Shapes Over Pixels</h1>
+    </div>
+    <div class="spacer"></div>
+  </div>
+
+  <!-- Floating control panel -->
+  <aside class="panel" id="panel">
+    <div class="panel__head">
+      <h2>Controls</h2>
+      <button class="icon-btn" id="collapseBtn" title="Hide panel (H)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+    <div class="panel__body" id="panelBody"><!-- controls injected --></div>
+  </aside>
+
+  <button class="fab" id="fab" title="Show panel (H)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="14" y2="17"/></svg>
+  </button>
+
+  <!-- Drag & drop -->
+  <div class="drop" id="drop"><div class="drop__box"><h3>Drop a video to use it</h3><p>mp4 · webm · mov</p></div></div>
+
+  <div class="hint" id="hint">
+    <span><kbd>Space</kbd> play / pause</span>
+    <span><kbd>H</kbd> panel</span>
+    <span><kbd>drag</kbd> a video</span>
+  </div>
+
+  <input type="file" id="videoInput" accept="video/*" hidden>
+
+<script>
+/* ============================================================
+   Shapes Over Pixels — minimal recreation
+   Core algorithm preserved; UI fully rebuilt.
+   ============================================================ */
+
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+
+// Offscreen canvas dedicated to pixel readback (CPU-backed)
+const off = document.createElement('canvas');
+const offCtx = off.getContext('2d', { willReadFrequently: true });
+
+// Hidden video source
+const video = document.createElement('video');
+video.src = 'https://ik.imagekit.io/sqiqig7tz/2efbb3a7-5587-4bdb-a1a1-20dac38edf11_1080_hd.mp4';
+video.crossOrigin = 'anonymous';
+video.loop = true; video.muted = true; video.playsInline = true; video.autoplay = true;
+
+// ---- Parameters (single source of truth) ----
+const params = {
+  bgColor: '#000000',
+  bgVideoOpacity: 0.72,
+  contrast: 100,
+  effectOpacity: 0.78,
+  blendMode: 'lighter',
+  resolution: 13,
+  sizeMultiplier: 1.4,
+  minBrightness: 0.0,
+  maxBrightness: 0.52,
+};
+
+const blendModes = ['source-over','lighter','screen','multiply','overlay','darken','lighten','color-dodge','hard-light','soft-light','difference','exclusion','luminosity'];
+
+/* ---------------- Minimal UI builder ---------------- */
+const body = document.getElementById('panelBody');
+
+function group(title){
+  const g = document.createElement('div'); g.className='group';
+  const t = document.createElement('div'); t.className='group__title'; t.textContent=title;
+  g.appendChild(t); body.appendChild(g); return g;
+}
+function fmt(v,step){ return step<1 ? v.toFixed(2) : Math.round(v).toString(); }
+
+function slider(parent,{key,label,min,max,step,suffix='',map,onInput}){
+  const c=document.createElement('div');c.className='ctrl';
+  const row=document.createElement('div');row.className='ctrl__row';
+  const l=document.createElement('span');l.className='ctrl__label';l.textContent=label;
+  const val=document.createElement('span');val.className='ctrl__val';
+  const inp=document.createElement('input');inp.type='range';inp.min=min;inp.max=max;inp.step=step;inp.value=params[key];
+  const show=()=>val.textContent=(map?map(params[key]):fmt(params[key],step))+suffix;
+  inp.addEventListener('input',()=>{params[key]=parseFloat(inp.value);show();onInput&&onInput();});
+  show();
+  row.append(l,val);c.append(row,inp);parent.appendChild(c);
+  return inp;
+}
+
+function dropdown(parent,{key,label,options}){
+  const c=document.createElement('div');c.className='ctrl';
+  const row=document.createElement('div');row.className='ctrl__row';
+  const l=document.createElement('span');l.className='ctrl__label';l.textContent=label;
+  row.appendChild(l);c.appendChild(row);
+  const dd=document.createElement('div');dd.className='dd';
+  const trig=document.createElement('button');trig.type='button';trig.className='dd__trigger';
+  const tl=document.createElement('span');tl.textContent=params[key];
+  const arrow=document.createElement('span');arrow.className='dd__arrow';
+  trig.append(tl,arrow);
+  const menu=document.createElement('div');menu.className='dd__menu';
+  options.forEach(o=>{
+    const opt=document.createElement('div');opt.className='dd__opt'+(o===params[key]?' sel':'');
+    opt.textContent=o;
+    opt.addEventListener('click',()=>{
+      params[key]=o; tl.textContent=o;
+      menu.querySelectorAll('.dd__opt').forEach(e=>e.classList.toggle('sel',e.textContent===o));
+      dd.classList.remove('open');
+    });
+    menu.appendChild(opt);
+  });
+  trig.addEventListener('click',e=>{e.stopPropagation();dd.classList.toggle('open');});
+  document.addEventListener('click',()=>dd.classList.remove('open'));
+  dd.append(trig,menu);c.appendChild(dd);parent.appendChild(c);
+}
+
+function color(parent,{key,label}){
+  const c=document.createElement('div');c.className='ctrl';
+  const row=document.createElement('div');row.className='ctrl__row';
+  const l=document.createElement('span');l.className='ctrl__label';l.textContent=label;
+  row.appendChild(l);c.appendChild(row);
+  const sw=document.createElement('div');sw.className='swatch-row';
+  const box=document.createElement('div');box.className='swatch';box.style.background=params[key];
+  const inp=document.createElement('input');inp.type='color';inp.value=params[key];
+  const hex=document.createElement('span');hex.className='swatch-hex';hex.textContent=params[key];
+  inp.addEventListener('input',()=>{params[key]=inp.value;box.style.background=inp.value;hex.textContent=inp.value;});
+  box.appendChild(inp);sw.append(box,hex);c.appendChild(sw);parent.appendChild(c);
+}
+
+// Build panel
+const g1=group('Background');
+slider(g1,{key:'bgVideoOpacity',label:'Video opacity',min:0,max:1,step:0.01});
+slider(g1,{key:'contrast',label:'Contrast',min:0,max:300,step:1,suffix:'%'});
+color(g1,{key:'bgColor',label:'Base color'});
+
+const g2=group('Shapes');
+slider(g2,{key:'effectOpacity',label:'Shape opacity',min:0,max:1,step:0.01});
+dropdown(g2,{key:'blendMode',label:'Blend mode',options:blendModes});
+slider(g2,{key:'resolution',label:'Grid size',min:5,max:50,step:1,suffix:'px'});
+slider(g2,{key:'sizeMultiplier',label:'Scale',min:0.1,max:3,step:0.1,suffix:'×'});
+
+const g3=group('Brightness window');
+let minS,maxS; // the two thumbs push each other instead of crossing (an empty window is confusing)
+minS=slider(g3,{key:'minBrightness',label:'Min',min:0,max:1,step:0.01,onInput:()=>{
+  if(params.minBrightness>params.maxBrightness){maxS.value=params.minBrightness;maxS.dispatchEvent(new Event('input'));}
+}});
+maxS=slider(g3,{key:'maxBrightness',label:'Max',min:0,max:1,step:0.01,onInput:()=>{
+  if(params.maxBrightness<params.minBrightness){minS.value=params.maxBrightness;minS.dispatchEvent(new Event('input'));}
+}});
+
+const g4=group('Source');
+const btnRow=document.createElement('div');btnRow.className='btn-row';
+const upBtn=document.createElement('button');upBtn.className='btn';
+upBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/></svg> Upload';
+upBtn.onclick=()=>document.getElementById('videoInput').click();
+const playBtn=document.createElement('button');playBtn.className='btn btn--primary';
+const setPlayLabel=()=>playBtn.innerHTML = video.paused
+  ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg> Play'
+  : '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg> Pause';
+playBtn.onclick=()=>{ video.paused?video.play():video.pause(); };
+video.addEventListener('play',setPlayLabel);video.addEventListener('pause',setPlayLabel);
+btnRow.append(upBtn,playBtn);g4.appendChild(btnRow);setPlayLabel();
+
+/* ---------------- Panel collapse ---------------- */
+const panel=document.getElementById('panel');
+const fab=document.getElementById('fab');
+function togglePanel(force){
+  const collapsed = force!==undefined ? force : !panel.classList.contains('collapsed');
+  panel.classList.toggle('collapsed',collapsed);
+  fab.classList.toggle('show',collapsed);
+}
+document.getElementById('collapseBtn').onclick=()=>togglePanel(true);
+fab.onclick=()=>togglePanel(false);
+
+/* ---------------- File upload + drag & drop ---------------- */
+function loadFile(file){ if(!file)return; video.crossOrigin=null; video.src=URL.createObjectURL(file); video.play(); }
+document.getElementById('videoInput').addEventListener('change',e=>loadFile(e.target.files[0]));
+const drop=document.getElementById('drop');
+let dragDepth=0;
+window.addEventListener('dragenter',e=>{e.preventDefault();dragDepth++;drop.classList.add('on');});
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('dragleave',e=>{dragDepth--;if(dragDepth<=0)drop.classList.remove('on');});
+window.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;drop.classList.remove('on');loadFile(e.dataTransfer.files[0]);});
+
+/* ---------------- Keyboard ---------------- */
+window.addEventListener('keydown',e=>{
+  // don't hijack keys while a control is focused (Space activates buttons, opens selects, etc.)
+  const t=e.target;
+  if(t&&(t.tagName==='INPUT'||t.tagName==='SELECT'||t.tagName==='BUTTON')) return;
+  if(e.code==='Space'){e.preventDefault();video.paused?video.play():video.pause();}
+  if(e.key==='h'||e.key==='H')togglePanel();
+});
+
+/* fade the hint after a while */
+setTimeout(()=>{const h=document.getElementById('hint');if(h)h.style.opacity='0';},6000);
+
+/* ---------------- Resize ---------------- */
+function resize(){
+  canvas.width=Math.floor(window.innerWidth);
+  canvas.height=Math.floor(window.innerHeight);
+  // offscreen canvas is sized per-frame to the grid resolution (see render loop)
+}
+window.addEventListener('resize',resize);resize();
+
+/* ---------------- Effect helpers ---------------- */
+function pseudoRandom(x,y){ return Math.abs(Math.sin(x*12.9898+y*78.233)*43758.5453)%1; }
+
+function definePolygon(c,x,y,r,sides){
+  for(let i=0;i<sides;i++){const a=i*2*Math.PI/sides-Math.PI/2;const px=x+r*Math.cos(a),py=y+r*Math.sin(a);i===0?c.moveTo(px,py):c.lineTo(px,py);}c.closePath();
+}
+function defineStar(c,x,y,r,ir,pts){
+  for(let i=0;i<pts*2;i++){const rr=i%2===0?r:ir;const a=i*Math.PI/pts-Math.PI/2;const px=x+rr*Math.cos(a),py=y+rr*Math.sin(a);i===0?c.moveTo(px,py):c.lineTo(px,py);}c.closePath();
+}
+function drawShape(c,type,x,y,size){
+  c.beginPath();const h=size/2,q=size/4;
+  switch(type){
+    case 0:c.arc(x,y,h,0,Math.PI*2);break;
+    case 1:c.rect(x-h,y-h,size,size);break;
+    case 2:c.moveTo(x,y-h);c.lineTo(x+h,y+h);c.lineTo(x-h,y+h);break;
+    case 3:c.moveTo(x-h,y-h);c.lineTo(x+h,y-h);c.lineTo(x,y+h);break;
+    case 4:c.rect(x-h,y-q,size,h);break;
+    case 5:c.rect(x-q,y-h,h,size);break;
+    case 6:c.moveTo(x,y-h);c.lineTo(x+h,y);c.lineTo(x,y+h);c.lineTo(x-h,y);break;
+    case 7:definePolygon(c,x,y,h,5);break;
+    case 8:definePolygon(c,x,y,h,6);break;
+    case 9:definePolygon(c,x,y,h,8);break;
+    case 10:defineStar(c,x,y,h,h/2.5,5);break;
+    case 11:{const t=size/6;c.rect(x-t,y-h,t*2,size);c.rect(x-h,y-t,size,t*2);break;}
+    case 12:c.arc(x,y,h,Math.PI,0);c.closePath();break;
+    case 13:c.arc(x,y,h,0,Math.PI*2);c.arc(x,y,h/2,0,Math.PI*2,true);break;
+  }
+  c.fill();
+}
+
+/* ---------------- Render loop (optimized) ----------------
+   Three optimizations over the original full-resolution version:
+
+   1. DOWNSAMPLED ANALYSIS — the offscreen canvas is shrunk to exactly
+      one pixel per grid cell (ceil(w/res) × ceil(h/res)). getImageData
+      then reads ~res² fewer bytes (e.g. res=13 → ~169× less), and the
+      GPU area-averages each cell for free → cleaner, less flickery
+      sampling than point-reading a single centre pixel.
+
+   2. FRAME-GATED ANALYSIS — pixels are only re-read when the <video>
+      actually decodes a new frame (requestVideoFrameCallback), not on
+      every rAF. A 30 fps clip on a 120 Hz display analyses 30×/s, not 120×/s.
+
+   3. IDLE SKIP — if neither the video frame nor any parameter changed,
+      the whole frame is skipped; the canvas keeps its last pixels and
+      CPU work drops to ~0 (e.g. while the video is paused and untouched).
+------------------------------------------------------------------------ */
+
+// New-frame signal from the decoder (falls back to "always new" if unsupported)
+let pendingFrame=true;
+const hasRVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
+if(hasRVFC){
+  const onVF=()=>{pendingFrame=true;video.requestVideoFrameCallback(onVF);};
+  video.requestVideoFrameCallback(onVF);
+}
+
+// Caches / dirty-tracking
+let cache=null;                  // { data, gw, gh } low-res sample of the current frame
+let analRes=-1,analContrast=-1;  // geometry the cache was built with
+let renderW=-1,renderH=-1,lastParams='',firstRender=true;
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  const res=params.resolution;
+  const isNewFrame=hasRVFC?pendingFrame:true;
+  const sizeChanged=canvas.width!==renderW||canvas.height!==renderH;
+  const pStr=JSON.stringify(params);
+
+  // ---- Idle skip: nothing visible would change this frame ----
+  if(!firstRender && !isNewFrame && !sizeChanged && pStr===lastParams) return;
+
+  // 1) base color clear
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=1;
+  ctx.fillStyle=params.bgColor;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  if(video.readyState>=2){
+    // object-fit: cover
+    const vr=video.videoWidth/video.videoHeight, cr=canvas.width/canvas.height;
+    let dw,dh,ox,oy;
+    if(cr>vr){dw=canvas.width;dh=canvas.width/vr;ox=0;oy=(canvas.height-dh)/2;}
+    else{dw=canvas.height*vr;dh=canvas.height;ox=(canvas.width-dw)/2;oy=0;}
+
+    const contrast=`contrast(${params.contrast}%)`;
+
+    // 2) background video (full-res, visible)
+    if(params.bgVideoOpacity>0){
+      ctx.globalAlpha=params.bgVideoOpacity;
+      ctx.filter=contrast;
+      ctx.drawImage(video,ox,oy,dw,dh);
+      ctx.filter='none';
+    }
+
+    // 3) refresh the DOWNSAMPLED analysis only when needed (new frame / res / contrast / size)
+    const geomChanged=res!==analRes||params.contrast!==analContrast||sizeChanged;
+    if(isNewFrame||geomChanged||!cache){
+      const gw=Math.max(1,Math.ceil(canvas.width/res));
+      const gh=Math.max(1,Math.ceil(canvas.height/res));
+      if(off.width!==gw||off.height!==gh){off.width=gw;off.height=gh;}
+      offCtx.imageSmoothingEnabled=true;
+      offCtx.imageSmoothingQuality='high';   // proper area-averaging on big reductions
+      offCtx.filter=contrast;
+      offCtx.drawImage(video,ox/res,oy/res,dw/res,dh/res); // same cover crop, scaled 1/res
+      offCtx.filter='none';
+      cache={data:offCtx.getImageData(0,0,gw,gh).data,gw,gh};
+      analRes=res; analContrast=params.contrast;
+    }
+
+    // 4) shapes — read straight from the low-res sample (1 texel per cell)
+    const data=cache.data, gw=cache.gw;
+    ctx.globalAlpha=params.effectOpacity;
+    ctx.globalCompositeOperation=params.blendMode;
+
+    for(let row=0;;row++){
+      const cy=row*res+res/2; if(cy>=canvas.height) break;
+      for(let col=0;;col++){
+        const cx=col*res+res/2; if(cx>=canvas.width) break;
+        const idx=(row*gw+col)*4;
+        const r=data[idx],g=data[idx+1],b=data[idx+2];
+        const br=(0.299*r+0.587*g+0.114*b)/255;
+        if(br>=params.minBrightness&&br<=params.maxBrightness){
+          const size=br*res*params.sizeMultiplier;
+          if(size>0.5){
+            const type=Math.floor(pseudoRandom(col,row)*14);
+            ctx.fillStyle='rgb('+r+','+g+','+b+')';
+            drawShape(ctx,type,cx,cy,size);
+          }
+        }
+      }
+    }
+  }
+
+  if(hasRVFC) pendingFrame=false;
+  renderW=canvas.width; renderH=canvas.height; lastParams=pStr; firstRender=false;
+}
+
+video.play().catch(()=>{});
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

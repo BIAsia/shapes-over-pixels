@@ -1,0 +1,5 @@
+# local dev / editor tooling
+.claude/
+.vercel/
+.DS_Store
+node_modules/
